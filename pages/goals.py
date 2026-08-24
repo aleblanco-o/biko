@@ -1,90 +1,138 @@
 import streamlit as st
+import json
 
-st.set_page_config(page_title="Step 1: Profile and Goals")
+# -----------------------------------------------------------------------------
+# CONFIGURACIÓN DE PÁGINA
+# -----------------------------------------------------------------------------
+st.set_page_config(page_title="Rider Profile & Metrics", layout="wide")
 
-st.title("Step 1: Rider Profile and Objective Assessment")
-st.write("Prior to assessing the bicycle, it is imperative to establish the rider's baseline metrics and primary objectives.")
-
-# --- SECTION 1: BASELINE METRICS ---
-st.header("1. Baseline Metrics")
-col1, col2 = st.columns(2)
-
-with col1:
-    age = st.number_input("Age", min_value=10, max_value=100, value=30, step=1)
-    gender = st.selectbox("Gender", ["Male", "Female", "Other/Prefer not to disclose"])
-
-with col2:
-    # Strictly adhering to the International System of Units (SI)
-    height_cm = st.number_input("Height (cm)", min_value=100, max_value=230, value=175, step=1)
-    weight_kg = st.number_input("Weight (kg)", min_value=30, max_value=150, value=70, step=1)
-
-# --- SECTION 2: DISCIPLINE AND VOLUME ---
-st.header("2. Discipline and Training Volume")
-discipline = st.selectbox(
-    "Primary Cycling Discipline",
-    ["Road", "Gravel", "MTB", "Triathlon / Time Trial (TT)", "Urban / Commuting"]
-)
-
-hours_per_week = st.select_slider(
-    "Average Training Volume (Hours per week)",
-    options=["Under 2h", "2 - 5h", "5 - 10h", "Over 10h"]
-)
-
-# Dynamic insight based on volume
-if hours_per_week == "Under 2h":
-    st.info("Biomechanical Insight: With a lower training volume, the musculoskeletal system has limited time to adapt to aggressive postures. Adjustments should remain conservative to prevent overstrain.")
-elif hours_per_week == "Over 10h":
-    st.success("Biomechanical Insight: High training volume suggests a substantial degree of physiological adaptation. In this cohort, minor adjustments (micro-adjustments) can significantly impact both performance output and injury mitigation.")
-
-# --- SECTION 3: PRIMARY OBJECTIVE ---
-st.header("3. Primary Objective")
-st.write("The optimal fit parameters are dictated by the rider's primary goal. Goal setting is the foundational pillar of the fitting process.")
-
-primary_goal = st.selectbox(
-    "Primary Objective of this Fit",
-    [
-        "Select an objective...",
-        "Increase Comfort / Reduce Pain",
-        "Improve Performance / Aerodynamics",
-        "Injury Prevention",
-        "Endurance / Long Distance"
-    ]
-)
-
-# Dynamic insights based on goal and discipline combination
-if primary_goal != "Select an objective...":
-    if primary_goal == "Increase Comfort / Reduce Pain":
-        if discipline == "Urban / Commuting":
-             st.warning("Strategic Adjustment: For urban commuting prioritizing comfort, an upright posture is paramount. The algorithm will elevate the handlebar position to reduce load on the upper extremities and cervical spine, sacrificing aerodynamic efficiency for situational awareness.")
-        else:
-             st.warning("Strategic Adjustment: The 'fit window' will be relaxed. The protocol aims to position articular joints within their most neutral ranges to mitigate lumbar and cervical strain.")
-             
-    elif primary_goal == "Improve Performance / Aerodynamics":
-        if discipline in ["Triathlon / Time Trial (TT)", "Road"]:
-            st.error("Strategic Adjustment: The primary objective is to minimize frontal surface area to reduce aerodynamic drag. This necessitates lowering the handlebar stack and potentially advancing the saddle. Warning: The viability of this aggressive posture is strictly contingent upon the flexibility assessment in the subsequent phase.")
-        else:
-            st.error("Strategic Adjustment: Saddle height and fore/aft position will be optimized to maximize torque and power transfer at bottom dead center (BDC) of the pedal stroke.")
-            
-    elif primary_goal == "Injury Prevention":
-        st.info("Strategic Adjustment: A conservative protocol will be applied. The subsequent phase will determine if the subject is a 'micro-adjuster' (highly sensitive to millimeter deviations) or a 'macro-absorber'. Cleat interface and saddle height will be prioritized to protect the patellofemoral joint.")
-        
-    elif primary_goal == "Endurance / Long Distance":
-        st.success("Strategic Adjustment: In endurance cycling, sustainability equates to velocity. The protocol seeks an optimal equilibrium: a posture efficient enough for sustained power output, yet sufficiently relaxed to prevent neuromuscular fatigue from compromising performance over extended durations.")
-
-# --- SAVE AND PROCEED ---
+st.title("Step 1: Centralized Rider Profile & Medical Intake")
+st.write("Estructuración de datos antropométricos y sintomatología clínica para la consolidación del reporte cinemático.")
 st.markdown("---")
-if st.button("Save Data and Proceed to Step 2"):
-    if primary_goal == "Select an objective...":
-        st.error("Error: Please select a primary objective to proceed.")
+
+# -----------------------------------------------------------------------------
+# INICIALIZACIÓN DEL REGISTRO CENTRALIZADO
+# -----------------------------------------------------------------------------
+# Aseguramos que la base de datos temporal comparta el mismo contenedor de las poses
+if 'inference_registry' not in st.session_state:
+    st.session_state['inference_registry'] = {}
+
+# Cargar valores preexistentes si el usuario regresa a esta pestaña para editar
+saved_profile = st.session_state['inference_registry'].get("rider_profile", {})
+
+# -----------------------------------------------------------------------------
+# CAPTURA DE DATOS EXPANDIDA
+# -----------------------------------------------------------------------------
+col_left, col_right = st.columns(2)
+
+with col_left:
+    st.header("1. Datos Antropométricos Base")
+    age = st.number_input("Edad", min_value=10, max_value=100, value=int(saved_profile.get("age", 30)), step=1)
+    gender = st.selectbox("Género Biológico", ["Masculino", "Femenino", "No definido"], 
+                          index=["Masculino", "Femenino", "No definido"].index(saved_profile.get("gender", "Masculino")))
+    
+    height_cm = st.number_input("Altura Total (cm)", min_value=100, max_value=230, value=int(saved_profile.get("height_cm", 175)), step=1)
+    weight_kg = st.number_input("Peso Corporal (kg)", min_value=30, max_value=150, value=int(saved_profile.get("weight_kg", 70)), step=1)
+    
+    # --- MÉTRICAS BIOMECÁNICAS AMPLIADAS ---
+    st.markdown("##### Dimensiones Segmentarias Relevantes")
+    inseam_cm = st.number_input(
+        "Longitud de Entrepierna (cm)", 
+        min_value=50, max_value=120, value=int(saved_profile.get("inseam_cm", 80)), step=1,
+        help="Métrica crucial para el cálculo matemático predictivo de la altura del sillín."
+    )
+    torso_cm = st.number_input(
+        "Longitud del Torso (cm)", 
+        min_value=40, max_value=100, value=int(saved_profile.get("torso_cm", 60)), step=1,
+        help="Medida desde la cabeza del fémur hasta la horquilla esternal. Define el alcance del cuadro."
+    )
+
+with col_right:
+    st.header("2. Disciplina, Experiencia y Material")
+    discipline = st.selectbox(
+        "Modalidad de Ciclismo Primaria",
+        ["Ruta", "Gravel", "MTB (Cross Country/Trail)", "Triatlón / Contrarreloj (TT)", "Urbano / Commuting"],
+        index=["Ruta", "Gravel", "MTB (Cross Country/Trail)", "Triatlón / Contrarreloj (TT)", "Urbano / Commuting"].index(saved_profile.get("discipline", "Ruta"))
+    )
+    
+    experience = st.selectbox(
+        "Nivel de Experiencia / Competencia",
+        ["Principiante (< 1 año)", "Recreacional / Intermedio", "Competitivo / Elite"],
+        index=["Principiante (< 1 año)", "Recreacional / Intermedio", "Competitivo / Elite"].index(saved_profile.get("experience", "Recreacional / Intermedio"))
+    )
+    
+    hours_per_week = st.select_slider(
+        "Volumen de Entrenamiento Promedio (Horas/Semana)",
+        options=["Menos de 2h", "2 a 5h", "5 a 10h", "Más de 10h"],
+        value=saved_profile.get("hours_per_week", "2 a 5h")
+    )
+    
+    pedal_type = st.selectbox(
+        "Interfaz Zapatilla-Pedal (Cleats)",
+        ["Pedal de Plataforma (Sin calas)", "Cala de Montaña (SPD / 2 tornillos)", "Cala de Ruta (SPD-SL / Look / 3 tornillos)"],
+        index=["Pedal de Plataforma (Sin calas)", "Cala de Montaña (SPD / 2 tornillos)", "Cala de Ruta (SPD-SL / Look / 3 tornillos)"].index(saved_profile.get("pedal_type", "Pedal de Plataforma (Sin calas)"))
+    )
+
+st.markdown("---")
+st.header("3. Perfil de Sintomatología y Objetivos Clínicos")
+
+col_pain1, col_pain2 = st.columns(2)
+
+with col_pain1:
+    # --- MAPEO CLÍNICO DE DOLOR AMPLIADO ---
+    pain_zones = st.multiselect(
+        "Zonas de disconfort o dolor activo durante/después de rodar:",
+        ["Ninguno", "Dolor Anterior de Rodilla (Patelar)", "Dolor Posterior de Rodilla", "Sobrecarga Lumbar (Espalda Baja)", 
+         "Tensión Cervical (Cuello/Hombros)", "Adormecimiento Genital / Perineal", "Pies Calientes / Adormecimiento de Ortejos", "Hormigueo en Manos/Muñecas"],
+        default=saved_profile.get("pain_zones", ["Ninguno"])
+    )
+
+with col_pain2:
+    primary_goal = st.selectbox(
+        "Objetivo Principal del Ajuste Biomecánico",
+        [
+            "Selecciona un objetivo...",
+            "Incrementar Confort / Mitigar Dolor Crónico",
+            "Optimizar Rendimiento / Eficiencia Aerodinámica",
+            "Prevención de Lesiones",
+            "Sostenibilidad de Postura en Larga Distancia"
+        ],
+        index=[
+            "Selecciona un objetivo...",
+            "Incrementar Confort / Mitigar Dolor Crónico",
+            "Optimizar Rendimiento / Eficiencia Aerodinámica",
+            "Prevención de Lesiones",
+            "Sostenibilidad de Postura en Larga Distancia"
+        ].index(saved_profile.get("primary_goal", "Selecciona un objetivo..."))
+    )
+
+# -----------------------------------------------------------------------------
+# SISTEMA DE GUARDADO CENTRALIZADO Y UNIFICADO
+# -----------------------------------------------------------------------------
+st.markdown("---")
+
+# Contenedor dinámico para previsualizar el estado del JSON global
+with st.expander("📊 Depuración: Estado actual del JSON Maestro (Inference Registry)"):
+    st.json(st.session_state['inference_registry'])
+
+if st.button("Guardar Perfil en Registro Central", type="primary"):
+    if primary_goal == "Selecciona un objective...":
+        st.error("Error: Es obligatorio seleccionar un objetivo principal para estructurar los algoritmos del reporte.")
     else:
-        # Update session state dictionary
-        st.session_state['user_data'].update({
+        # Empaquetamos todo en un sub-diccionario dedicado dentro del registro general
+        st.session_state['inference_registry']["rider_profile"] = {
             "age": age,
             "gender": gender,
             "height_cm": height_cm,
             "weight_kg": weight_kg,
+            "inseam_cm": inseam_cm,
+            "torso_cm": torso_cm,
             "discipline": discipline,
+            "experience": experience,
             "hours_per_week": hours_per_week,
+            "pedal_type": pedal_type,
+            "pain_zones": pain_zones,
             "primary_goal": primary_goal
-        })
-        st.success("Data successfully recorded. Please navigate to 'Step 2: Pain History and Mobility Assessment' via the sidebar menu.")
+        }
+        st.success("✅ Perfil guardado con éxito dentro del archivo maestro. Los datos ya están listos para ser vinculados con la captura de video y generar tu reporte.")
+        st.rerun()

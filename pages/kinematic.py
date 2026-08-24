@@ -14,10 +14,10 @@ warnings.filterwarnings("ignore", category=UserWarning, module="torch.functional
 # -----------------------------------------------------------------------------
 # PAGE CONFIGURATION
 # -----------------------------------------------------------------------------
-st.set_page_config(page_title="Kinematic Inference Pipeline", layout="wide")
+st.set_page_config(page_title="Unified Kinematic Analysis", layout="wide")
 
-st.title("High-Fidelity Kinematic Tracking")
-st.write("Full-frame extraction, anatomical perspective filtering, and GPU inference.")
+st.title("Centralized Kinematic Analysis & Data Consolidation")
+st.write("GPU-accelerated pose estimation with unified multi-perspective and profile serialization.")
 st.markdown("---")
 
 # -----------------------------------------------------------------------------
@@ -50,6 +50,7 @@ def load_pose_model():
 
 inferencer = load_pose_model()
 
+# Container global compartido con la página de objetivos/perfil
 if 'inference_registry' not in st.session_state:
     st.session_state['inference_registry'] = {}
 
@@ -75,25 +76,35 @@ with col_controls:
     
     execute_and_save = st.button("Run Inference & Save Data", type="primary", use_container_width=True)
     
-    st.markdown("### Data Export")
-    if selected_angle in st.session_state['inference_registry']:
-        st.success(f"Kinematic data for '{selected_angle}' is ready for export.")
+    st.markdown("---")
+    st.markdown("### 📊 Master Data Export")
+    st.write("Exporta el archivo unificado que combina el perfil del ciclista y las métricas de video capturadas.")
+    
+    # Comprobar qué datos tenemos acumulados en la sesión global
+    has_profile = "rider_profile" in st.session_state['inference_registry']
+    processed_angles = [k for k in st.session_state['inference_registry'].keys() if k != "rider_profile"]
+    
+    # Mostrar métricas del estado actual del JSON maestro
+    st.markdown("**Estado del Reporte:**")
+    st.write(f"- 👤 Perfil del Ciclista: {'✅ Vinculado' if has_profile else '❌ Ausente'}")
+    st.write(f"- 🎥 Ángulos Procesados: `{len(processed_angles)} / {len(video_paths)}`")
+    
+    if len(st.session_state['inference_registry']) > 0:
+        # Serializamos TODO el diccionario maestro para guardar un solo JSON absoluto
+        json_master_data = json.dumps(st.session_state['inference_registry'], indent=4)
         
-        registry_entry = st.session_state['inference_registry'][selected_angle]
-        export_data = registry_entry.get("data", registry_entry) 
-        
-        json_data = json.dumps(export_data, indent=4)
         st.download_button(
-            label="Download JSON Data",
-            data=json_data,
-            file_name=f"{selected_angle.replace(' ', '_').lower()}_kinematics.json",
-            mime="application/json"
+            label="💾 Download Complete Session JSON",
+            data=json_master_data,
+            file_name="master_bikefit_session_report.json",
+            mime="application/json",
+            use_container_width=True
         )
     else:
-        st.warning("No data found for this perspective. Please run the inference.")
+        st.warning("No session data accumulated yet. Run inference or complete the profile step.")
 
 with col_video:
-    # 1. Video Player Logic
+    # 1. Video Player Logic (Muestra el video original o el procesado en bucle nativo)
     if selected_angle in st.session_state['inference_registry']:
         registry_entry = st.session_state['inference_registry'][selected_angle]
         processed_video_path = registry_entry.get("video_path", None)
@@ -109,7 +120,7 @@ with col_video:
         else:
             st.warning(f"Video file not found at: `{video_path}`. Please verify your directory structure.")
 
-    # UI placeholders for the inference progress
+    # UI placeholders para el proceso de cálculo por GPU
     progress_bar = st.empty()
     status_text = st.empty()
     frame_placeholder = st.empty()
@@ -130,7 +141,7 @@ if execute_and_save:
         
         processed_filename = f"videos/processed_{selected_angle.replace(' ', '_').lower()}.mp4"
         
-        # FIXED: Replaced 'mp4v' with 'avc1' to compile an HTML5 web-compatible H.264 video stream
+        # Codificación nativa web H.264 para evitar reproductores en negro
         fourcc = cv2.VideoWriter_fourcc(*'avc1') 
         out_video = cv2.VideoWriter(processed_filename, fourcc, original_fps, (w_orig, h_orig))
 
@@ -162,7 +173,7 @@ if execute_and_save:
                 progress_bar_widget.progress(progress_pct)
                 status_text.text(f"Processing Frame: {current_frame_idx} / {total_frames}")
                 
-                # --- DUAL RESOLUTION LOGIC (Min 720p for Inference) ---
+                # --- DUAL RESOLUTION LOGIC (Min 720p para aceleración de red) ---
                 target_height = 720.0
                 if h_orig > target_height:
                     scale_factor = target_height / h_orig
@@ -246,6 +257,7 @@ if execute_and_save:
         status_text.empty()
         frame_placeholder.empty()
         
+        # Guardamos dentro de la llave específica sin sobreescribir la estructura maestra
         st.session_state['inference_registry'][selected_angle] = {
             "data": perspective_data,
             "video_path": processed_filename
